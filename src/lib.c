@@ -52,7 +52,9 @@ int enqueue(SharedData *sd, Task task) {
   }
 
   sd->queue.tasks[sd->queue.size++] = task;
+  pthread_mutex_lock(&sd->tasks_since_last_sort_mutex);
   sd->tasks_since_last_sort++;
+  pthread_mutex_unlock(&sd->tasks_since_last_sort_mutex);
 
   pthread_mutex_unlock(&sd->mutex);
   return 0;
