@@ -10,12 +10,14 @@ int num_children = 0;
 SharedData *shared_data = NULL;
 int shmid = -1;
 
-void cleanup(int sig) {
+void cleanup(int _) {
   for (int i = 0; i < num_children; i++) {
     if (child_pids[i] > 0) {
       kill(child_pids[i], SIGTERM);
     }
   }
+
+  printf("\nComleted %lld tasks\n", shared_data->tasks_completed);
 
   if (shared_data != NULL) {
     shmdt(shared_data);
@@ -32,21 +34,19 @@ void cleanup(int sig) {
 }
 
 int main(int argc, char *argv[]) {
-  signal(SIGINT, cleanup);
+  srand(time(NULL));
 
-  int num_workers;
-  num_workers = (argc == 2) ? atoi(argv[1]) : 1;
+  int num_workers = (argc == 2) ? atoi(argv[1]) : 1;
   num_workers = (num_workers < 1) ? 1 : num_workers;
+  child_pids = malloc((num_workers + 2) * sizeof(pid_t));
 
-  child_pids = malloc((num_workers + 1) * sizeof(pid_t));
-
-  int shmid = shmget(SHM_KEY, sizeof(SharedData), IPC_CREAT | 0666);
+  shmid = shmget(SHM_KEY, sizeof(SharedData), IPC_CREAT | 0666);
   if (shmid == -1) {
     perror("shmget failed");
     return 1;
   }
 
-  SharedData *shared_data = (SharedData *)shmat(shmid, NULL, 0);
+  shared_data = (SharedData *)shmat(shmid, NULL, 0);
   if (shared_data == (void *)-1) {
     perror("shmat failed");
     return 1;
@@ -60,7 +60,7 @@ int main(int argc, char *argv[]) {
       worker_process(shared_data, i + 1);
       exit(0);
     } else if (pid == -1) {
-      perror("fork failed");
+      perror("worker fork failed");
       cleanup(0);
       return 1;
     }
@@ -72,18 +72,30 @@ int main(int argc, char *argv[]) {
     scheduler_process(shared_data);
     exit(0);
   } else if (scheduler_pid == -1) {
-    perror("fork failed");
+    perror("scheduler fork failed");
     cleanup(0);
     return 1;
   }
-  child_pids[num_workers] = scheduler_pid;
-  num_children = num_workers + 1;
 
-  // Run for 30 seconds
+  pid_t generator_pid = fork();
+  if (generator_pid == 0) {
+    task_generator_process(shared_data);
+    exit(0);
+  } else if (generator_pid == -1) {
+    perror("generator fork failed");
+    cleanup(0);
+    return 1;
+  }
+
+  signal(SIGINT, cleanup);
+
+  child_pids[num_workers] = scheduler_pid;
+  child_pids[num_workers + 1] = generator_pid;
+  num_children = num_workers + 2;
+
   sleep(30);
 
   cleanup(0);
 
-  printf("System shutdown complete.\n");
   return 0;
 }
