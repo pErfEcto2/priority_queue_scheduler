@@ -27,7 +27,9 @@ typedef struct {
   TaskQueue queue;
   pthread_mutex_t mutex;
   pthread_mutex_t counter_mutex;
+  pthread_mutex_t tasks_since_last_sort_mutex;
   long long tasks_completed;
+  int tasks_since_last_sort;
 } SharedData;
 
 void init_shared_data(SharedData *sd);

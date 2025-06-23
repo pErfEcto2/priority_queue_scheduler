@@ -6,12 +6,14 @@
 void init_shared_data(SharedData *sd) {
   sd->queue.size = 0;
   sd->tasks_completed = 0;
+  sd->tasks_since_last_sort = 0;
 
   pthread_mutexattr_t attr;
   pthread_mutexattr_init(&attr);
   pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
   pthread_mutex_init(&sd->mutex, &attr);
   pthread_mutex_init(&sd->counter_mutex, &attr);
+  pthread_mutex_init(&sd->tasks_since_last_sort_mutex, &attr);
 }
 
 void quick_sort(Task *tasks, int left, int right) {
@@ -50,13 +52,13 @@ int enqueue(SharedData *sd, Task task) {
   }
 
   sd->queue.tasks[sd->queue.size++] = task;
-  sort_queue(&sd->queue);
+  sd->tasks_since_last_sort++;
 
   pthread_mutex_unlock(&sd->mutex);
   return 0;
 }
 
-Task dequeue_highest_priority(SharedData *sd) {
+Task dequeue(SharedData *sd) {
   pthread_mutex_lock(&sd->mutex);
 
   if (sd->queue.size <= 0) {
@@ -121,7 +123,7 @@ void task_generator_process(SharedData *sd) {
 
 void worker_process(SharedData *sd, int worker_id) {
   while (1) {
-    Task current_task = dequeue_highest_priority(sd);
+    Task current_task = dequeue(sd);
 
     if (current_task.pid == 0) {
       usleep(WORKER_DELAY_SEC * 1000000);
@@ -151,6 +153,13 @@ void worker_process(SharedData *sd, int worker_id) {
 
 void scheduler_process(SharedData *sd) {
   while (1) {
+    if (sd->tasks_since_last_sort > (int)(MAX_TASKS * 0.25)) {
+      sort_queue(&sd->queue);
+      pthread_mutex_lock(&sd->tasks_since_last_sort_mutex);
+      sd->tasks_since_last_sort = 0;
+      pthread_mutex_unlock(&sd->tasks_since_last_sort_mutex);
+    }
+
     print_queue(sd, "Main");
     usleep(SCHEDULER_DELAY_SEC * 1000000);
   }
